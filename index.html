@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery Challan - Vijay Laxmi Steel</title>
+<style>
+  :root {
+    --ink: #26354a; --line: #60728a; --band: #f3c3ca; --paper: #fdf3f2;
+    --desk: #e4e8ed; --soft: #5b687a; --red: #ab2944;
+    --cols: minmax(0, 1fr) 140px 120px 180px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--desk); color: var(--ink); font: 18px/1.4 Verdana, "Noto Sans", sans-serif; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; min-height: 44px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  button:hover { background: var(--paper); }
+  button.main { background: var(--ink); border-color: var(--ink); color: #fff; }
+  button.main:hover { background: #35496a; }
+  :focus-visible { outline: 3px solid #2f6fc4; outline-offset: -1px; }
+
+  .bar, .sheet { width: min(900px, 100% - 24px); margin-inline: auto; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 0; }
+  .sharebar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 6px; align-items: center;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--desk); border-top: 1px solid #b9c2cd; }
+  #share { width: min(420px, 100%); min-height: 54px; font-size: 20px; font-weight: bold; }
+  #status { font-size: 14px; color: var(--soft); text-align: center; }
+  #status:empty { display: none; }
+  #status.bad { color: var(--red); font-weight: bold; }
+
+  .sheet { background: var(--paper); border: 2px solid var(--line); margin-bottom: 24px; }
+  h1 { margin: 0; padding: 8px; text-align: center; font-size: 28px; letter-spacing: .02em; background: var(--band); }
+  .parties { display: grid; grid-template-columns: 1fr 1fr; border-block: 2px solid var(--line); }
+  .parties > div { padding: 12px 14px; min-height: 130px; min-width: 0; }
+  .parties > div + div { border-left: 2px solid var(--line); }
+  .label { display: block; font-size: 15px; color: var(--soft); }
+  .firm { font-size: 22px; font-weight: bold; margin-top: 4px; }
+  .meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 14px; }
+  .receive { text-align: center; font-size: 14px; padding: 8px; border-top: 2px solid var(--line); }
+
+  input[type=text], input[type=date], textarea {
+    width: 100%; min-width: 0; margin: 0; border: 1px solid #c3a9ae; border-radius: 4px; background: #fff; padding: 8px;
+  }
+  input[type=date] { min-height: 44px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  input.invalid { border-color: var(--red); background: #ffe3e7; }
+
+  /* The hidden copy of the text makes each text box as tall as its contents, on screen and on paper. */
+  .grow { display: grid; min-width: 0; }
+  .grow::after, .grow textarea { grid-area: 1 / 1; padding: 8px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .grow::after { content: attr(data-text) " "; visibility: hidden; border: 1px solid transparent; }
+  .grow textarea { resize: none; overflow: hidden; }
+
+  .grid { display: grid; grid-template-columns: var(--cols); }
+  .grid > * { padding: 8px; min-width: 0; }
+  .grid > * + * { border-left: 1px solid var(--line); }
+  .head { background: var(--band); border-block: 2px solid var(--line); font-size: 16px; text-align: center; }
+  .item { border-bottom: 1px solid var(--line); position: relative; }
+  .item .amount { padding-top: 17px; overflow-wrap: anywhere; }
+  .item .mini { display: none; }
+  .note { display: flex; width: fit-content; max-width: 100%; margin-top: 6px; font-size: 14px; color: var(--soft); }
+  .note > span { padding-top: 5px; }
+  .note > span:last-child { align-self: flex-end; padding: 0 0 5px; }
+  .note .grow::after, .note textarea { padding: 4px 6px; }
+  .note textarea { border-style: dashed; }
+  .what { display: flex; align-items: flex-start; gap: 8px; }
+  .what .body { flex: 1; min-width: 0; }
+  .remove { flex: none; width: 36px; height: 36px; min-height: 0; margin-top: 4px; padding: 0; border-radius: 50%; font-size: 22px; line-height: 1; color: var(--red); border-color: var(--red); }
+  .addrow { padding: 10px; border-bottom: 1px solid var(--line); }
+  #add { width: 44px; padding: 0; font-size: 26px; line-height: 1; }
+
+  .sub { font-size: 16px; white-space: nowrap; font-weight: bold; border-bottom: 2px solid var(--line); }
+  .extra, .total { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; min-height: 60px; border-bottom: 1px solid var(--line); }
+  .extra label { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 44px; }
+  .extra input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--ink); }
+  .extra .field { display: flex; align-items: center; gap: 6px; }
+  .extra .field input { width: 110px; }
+  #gstRate { width: 70px; }
+  .extra .value, .total .value { margin-left: auto; white-space: nowrap; }
+  .basis { font-size: 14px; color: var(--soft); }
+  .total { background: var(--band); font-size: 22px; font-weight: bold; border-bottom: 2px solid var(--line); }
+  .total.minor { background: none; font-size: 19px; border-bottom-width: 1px; }
+  .extras .grid { grid-template-columns: minmax(0, 1fr) 180px; }
+  .extras .head { border-top: 0; }
+  .remarks { padding: 12px 14px; border-bottom: 2px solid var(--line); }
+  .foot { display: flex; justify-content: space-between; gap: 24px; padding: 14px; min-height: 130px; font-size: 14px; }
+  .foot p { margin: 0; max-width: 46ch; }
+  .foot .sign { color: var(--red); font-size: 17px; font-weight: bold; white-space: nowrap; padding-right: 60px; }
+  [hidden] { display: none !important; }
+
+  @media screen and (max-width: 640px) {
+    h1 { font-size: 23px; }
+    .parties, .meta { grid-template-columns: minmax(0, 1fr); }
+    .parties > div { min-height: 0; }
+    .parties > div + div { border-left: 0; border-top: 2px solid var(--line); }
+    .head:not(.extras .head) { display: none; }
+    .extras .grid { grid-template-columns: minmax(0, 1fr) 130px; }
+    .extras .head { font-size: 14px; }
+    .extras .item > :first-child { grid-column: auto; padding-bottom: 8px; }
+    .items { border-top: 2px solid var(--line); }
+    .item { grid-template-columns: 1fr 1fr 1.2fr; border-bottom-width: 2px; }
+    .item > * { border-left: 0 !important; }
+    .item > :first-child { grid-column: 1 / -1; padding-bottom: 0; }
+    .item .mini { display: block; font-size: 13px; color: var(--soft); text-align: left; }
+    .item .amount { padding-top: 8px; }
+    .item .amount output { display: block; padding-top: 9px; }
+    .sub { grid-template-columns: 1fr auto auto; font-size: 14px; }
+    .sub > :nth-child(3) { display: none; }
+    .extra { flex-wrap: wrap; }
+    .total { font-size: 18px; }
+    .total.minor { font-size: 17px; }
+    .foot .sign { padding-right: 0; }
+  }
+</style>
+</head>
+<body>
+<nav class="bar">
+  <button class="main" id="new">New challan</button>
+</nav>
+<main class="sheet">
+  <h1>DELIVERY CHALLAN</h1>
+  <div class="parties">
+    <div><span class="label">FROM :</span><div class="firm">Vijay Laxmi Steel</div></div>
+    <div><label class="label" for="to">TO :</label>
+      <div class="grow"><textarea id="to" rows="1" placeholder="Party name and address"></textarea></div></div>
+  </div>
+  <div class="meta">
+    <div><label class="label" for="vehicleNo">VEHICLE No.</label><input type="text" id="vehicleNo" autocomplete="off" autocapitalize="characters"></div>
+    <div><label class="label" for="challanNo">CHALLAN No.</label><input type="text" id="challanNo" autocomplete="off"></div>
+    <div><label class="label" for="date">DATE</label><input type="date" id="date"></div>
+  </div>
+  <div class="receive">PLEASE RECEIVE THE FOLLOWING GOODS IN GOOD ORDER &amp; CONDITION.</div>
+
+  <div class="grid head" aria-hidden="true"><div>Particulars</div><div>Weight (kg)</div><div>Rate (₹/kg)</div><div>Amount (₹)</div></div>
+  <div class="items" id="items"></div>
+  <div class="addrow"><button id="add" aria-label="Add another particular" title="Add another particular">+</button></div>
+
+  <div class="grid sub">
+    <div>Subtotal</div><div class="num" id="subWeight"></div><div></div><div class="num" id="subAmount"></div>
+  </div>
+  <div class="extra" id="freightRow">
+    <label><input type="checkbox" id="freightOn"><span>Add freight</span></label>
+    <span class="field" id="freightField">₹ <input type="text" class="num" id="freight" inputmode="decimal" aria-label="Freight amount in rupees" autocomplete="off"></span>
+    <span class="value num" id="freightValue"></span>
+  </div>
+  <div class="extra" id="gstRow">
+    <label><input type="checkbox" id="gstOn"><span>Add GST</span></label>
+    <span class="field" id="gstField"><input type="text" class="num" id="gstRate" inputmode="decimal" aria-label="GST percent" autocomplete="off"> %</span>
+    <span class="basis" id="gstBasis"></span>
+    <span class="value num" id="gstValue"></span>
+  </div>
+  <div class="total" id="totalRow"><span>Total</span><span class="value num" id="total"></span></div>
+
+  <div class="extras">
+    <div class="grid head" id="extraHead" aria-hidden="true"><div>Additional particular</div><div>Amount (₹)</div></div>
+    <div id="extras"></div>
+    <div class="addrow"><button id="addExtra">+ Additional particular</button></div>
+  </div>
+  <div class="total" id="grandRow"><span>Grand Total</span><span class="value num" id="grand"></span></div>
+
+  <div class="remarks"><label class="label" for="remarks">NOTES FOR THE RECEIVER (optional)</label>
+    <div class="grow"><textarea id="remarks" rows="2" placeholder="Write a note here"></textarea></div></div>
+
+  <div class="foot">
+    <p>This receipt form should be signed by the person having authority and returned to the bearer. No complaints will be entertained if received later than 24 hours after delivery.</p>
+    <div class="sign">Received by</div>
+  </div>
+</main>
+<div class="sharebar">
+  <span id="status" role="status"></span>
+  <button class="main" id="share">Share image</button>
+</div>
+
+<template id="row">
+  <div class="grid item">
+    <div class="what">
+      <button class="remove" aria-label="Delete this row" title="Delete this row">&minus;</button>
+      <div class="body">
+      <div class="grow"><textarea class="name" rows="1" cols="1" placeholder="Particular" aria-label="Particular"></textarea></div>
+      <div class="note"><span>(</span><div class="grow"><textarea class="notes" rows="1" cols="1" placeholder="Notes for this particular" aria-label="Notes for this particular"></textarea></div><span>)</span></div>
+      </div>
+    </div>
+    <div><span class="mini">Weight (kg)</span><input type="text" class="num weight" inputmode="decimal" aria-label="Weight in kg" autocomplete="off"></div>
+    <div><span class="mini">Rate (₹/kg)</span><input type="text" class="num rate" inputmode="decimal" aria-label="Rate in rupees per kg" autocomplete="off"></div>
+    <div class="amount num"><span class="mini">Amount (₹)</span><output></output></div>
+  </div>
+</template>
+
+<template id="extraRow">
+  <div class="grid item">
+    <div class="what">
+      <button class="remove" aria-label="Delete this row" title="Delete this row">&minus;</button>
+      <div class="body">
+      <div class="grow"><textarea class="name" rows="1" cols="1" placeholder="Additional particular" aria-label="Additional particular"></textarea></div>
+      </div>
+    </div>
+    <div><input type="text" class="num charge" inputmode="decimal" aria-label="Additional amount in rupees" autocomplete="off"></div>
+  </div>
+</template>
+
+<script>
+const DEFAULT_GST = '18';
+const STORE = 'vls-current-challan';
+const $ = id => document.getElementById(id);
+const FIELDS = ['to', 'vehicleNo', 'challanNo', 'date', 'freight', 'gstRate', 'remarks'];
+const CHECKS = ['freightOn', 'gstOn'];
+let current;
+
+/* ---------- numbers: money is added up in whole paise ---------- */
+const clean = text => text.replace(/[,\s₹]/g, '');
+const valid = text => clean(text) === '' || /^(\d+\.?\d*|\.\d+)$/.test(clean(text));
+const number = text => valid(text) ? Number(clean(text)) || 0 : 0;
+const paise = rupees => Math.round(Number((rupees * 100).toFixed(4)));
+const money = p => (p / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const kilos = n => n.toLocaleString('en-IN', { maximumFractionDigits: 3 });
+const showDate = iso => iso ? iso.split('-').reverse().join('/') : '';
+
+/* ---------- the challan being filled in is kept, so a refresh or a closed tab does not lose it ---------- */
+const blankItem = () => ({ name: '', notes: '', weight: '', rate: '' });
+const blankExtra = () => ({ name: '', charge: '' });
+function blankChallan() {
+  const d = new Date();
+  const today = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  return { to: '', vehicleNo: '', challanNo: '', date: today, items: [blankItem()], freightOn: false, freight: '',
+           gstOn: false, gstRate: DEFAULT_GST, extras: [], remarks: '' };
+}
+const filled = row => Object.values(row).some(value => value.trim());
+const isBlank = c => !c.to && !c.vehicleNo && !c.challanNo && !c.remarks && !c.items.some(filled) && !c.extras.some(filled);
+
+function say(text, bad = false) {
+  $('status').textContent = text;
+  $('status').classList.toggle('bad', bad);
+}
+
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(current)); say(''); }
+  catch { say('This phone or browser is not keeping a copy. Share the image before closing.', true); }
+}
+function load() {
+  try { return { ...blankChallan(), ...JSON.parse(localStorage.getItem(STORE)) }; } catch { return blankChallan(); }
+}
+
+/* ---------- drawing ---------- */
+function grow(area) { area.parentElement.dataset.text = area.value || area.placeholder; }
+
+function drawRows(box, template, list, keys, keepOne) {
+  $(box).replaceChildren(...list.map((item, index) => {
+    const row = $(template).content.firstElementChild.cloneNode(true);
+    for (const key of keys) {
+      const input = row.querySelector('.' + key);
+      input.value = item[key];
+      if (input.tagName === 'TEXTAREA') grow(input);
+      input.addEventListener('input', () => {
+        item[key] = input.value;
+        if (input.tagName === 'TEXTAREA') grow(input);
+        calculate(); save();
+      });
+    }
+    const remove = row.querySelector('.remove');
+    remove.hidden = keepOne && list.length === 1;
+    remove.addEventListener('click', () => {
+      if (filled(item) && !confirm('Remove ' + (item.name || 'this particular') + '?')) return;
+      list.splice(index, 1);
+      drawItems(); save();
+    });
+    return row;
+  }));
+}
+function drawItems() {
+  drawRows('items', 'row', current.items, ['name', 'notes', 'weight', 'rate'], true);
+  drawRows('extras', 'extraRow', current.extras, ['name', 'charge'], false);
+  calculate();
+}
+
+function totals(c) {
+  const rows = c.items.map(i => paise(number(i.weight) * number(i.rate)));
+  const weight = c.items.reduce((sum, i) => sum + number(i.weight), 0);
+  const amount = rows.reduce((sum, p) => sum + p, 0);
+  // Freight charged by the seller is part of the value GST is worked out on.
+  const freight = c.freightOn ? paise(number(c.freight)) : 0;
+  const taxable = amount + freight;
+  const gst = c.gstOn ? Math.round(Number((taxable * number(c.gstRate) / 100).toFixed(4))) : 0;
+  const total = taxable + gst;
+  // Additional particulars come after GST, so no GST is charged on them.
+  const grand = total + c.extras.reduce((sum, e) => sum + paise(number(e.charge)), 0);
+  return { rows, weight, amount, freight, taxable, gst, total, grand };
+}
+
+function calculate() {
+  const { rows, weight, amount, freight, taxable, gst, total, grand } = totals(current);
+  [...$('items').children].forEach((row, i) => {
+    const item = current.items[i];
+    row.querySelector('output').textContent = money(rows[i]);
+    for (const key of ['weight', 'rate']) row.querySelector('.' + key).classList.toggle('invalid', !valid(item[key]));
+  });
+
+  $('subWeight').textContent = kilos(weight) + ' kg';
+  $('subAmount').textContent = '₹ ' + money(amount);
+  $('freightField').hidden = $('freightValue').hidden = !current.freightOn;
+  $('freightValue').textContent = '+ ₹ ' + money(freight);
+  $('gstField').hidden = $('gstBasis').hidden = $('gstValue').hidden = !current.gstOn;
+  $('gstBasis').textContent = 'on ₹ ' + money(taxable);
+  $('gstValue').textContent = '+ ₹ ' + money(gst);
+  $('total').textContent = '₹ ' + money(total);
+  const hasExtras = current.extras.length > 0;
+  $('extraHead').hidden = $('grandRow').hidden = !hasExtras;
+  $('totalRow').classList.toggle('minor', hasExtras);
+  $('grand').textContent = '₹ ' + money(grand);
+  [...$('extras').children].forEach((row, i) =>
+    row.querySelector('.charge').classList.toggle('invalid', !valid(current.extras[i].charge)));
+  for (const key of ['freight', 'gstRate']) $(key).classList.toggle('invalid', !valid(current[key]));
+}
+
+function open(challan) {
+  current = challan;
+  FIELDS.forEach(key => $(key).value = current[key]);
+  CHECKS.forEach(key => $(key).checked = current[key]);
+  grow($('to')); grow($('remarks'));
+  say('');
+  drawItems();
+}
+
+/* ---------- the shared picture: drawn afresh, so no buttons or boxes appear in it ---------- */
+function drawImage(c) {
+  const W = 1240, L = 40, R = W - L, PAD = 22;
+  const X = [L, 610, 800, 960, R];               // column edges
+  const INK = '#26354a', LINE = '#60728a', BAND = '#f3c3ca', SOFT = '#5b687a', RED = '#ab2944';
+  const FONT = 'Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif';
+  const canvas = document.createElement('canvas');
+  const g = canvas.getContext('2d');
+  const t = totals(c);
+  const font = (size, bold) => { g.font = (bold ? 'bold ' : '') + size + 'px ' + FONT; };
+
+  function wrap(text, width, size, bold) {
+    font(size, bold);
+    const lines = [];
+    for (const part of text.trim().split('\n')) {
+      let line = '';
+      for (let word of part.trim().split(/\s+/)) {
+        if (line && g.measureText(line + ' ' + word).width <= width) { line += ' ' + word; continue; }
+        if (line) lines.push(line);
+        while (word.length > 1 && g.measureText(word).width > width) {
+          let n = word.length - 1;
+          while (n > 1 && g.measureText(word.slice(0, n)).width > width) n--;
+          lines.push(word.slice(0, n));
+          word = word.slice(n);
+        }
+        line = word;
+      }
+      lines.push(line);
+    }
+    return lines;
+  }
+  function text(value, x, y, size, { bold, color = INK, align = 'left', max } = {}) {
+    font(size, bold);
+    while (max && size > 14 && g.measureText(value).width > max) font(--size, bold);
+    g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle';
+    g.fillText(value, x, y);
+  }
+  const block = (lines, x, y, size, step, options) => lines.forEach((l, i) => text(l, x, y + step * (i + .5), size, options));
+  const band = (y, h) => { g.fillStyle = BAND; g.fillRect(L, y, R - L, h); };
+  function rule(x1, y1, x2, y2, width = 2) {
+    g.strokeStyle = LINE; g.lineWidth = width;
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  }
+
+  // Work out every height first, because changing the canvas size clears it.
+  const mid = W / 2;
+  const to = wrap(c.to, R - mid - PAD * 2, 31, true);
+  const partyH = Math.max(150, 66 + to.length * 41 + 18);
+  const metaValues = [['VEHICLE No.', c.vehicleNo], ['CHALLAN No.', c.challanNo], ['DATE', showDate(c.date)]];
+  const metaW = (R - L) / 3;
+  const metaLines = metaValues.map(([, v]) => wrap(v, metaW - PAD * 2, 30, true));
+  const metaH = 60 + Math.max(...metaLines.map(l => l.length)) * 38 + 14;
+  const rows = c.items.map((item, i) => ({ item, amount: t.rows[i] }))
+    .filter(({ item }) => filled(item))
+    .map(row => {
+      const name = wrap(row.item.name, X[1] - X[0] - PAD * 2, 29);
+      const notes = row.item.notes.trim() ? wrap('(' + row.item.notes.trim() + ')', X[1] - X[0] - PAD * 2, 23) : [];
+      return { ...row, name, notes, h: 36 + name.length * 38 + (notes.length ? 4 + notes.length * 31 : 0) };
+    });
+  const charges = c.extras.filter(filled).map(e => {
+    const name = wrap(e.name, X[3] - L - PAD * 2, 29);
+    return { ...e, name, h: 28 + name.length * 38 };
+  });
+  const remarks = c.remarks.trim() ? wrap(c.remarks, R - L - PAD * 2, 27) : [];
+  const remarksH = remarks.length ? 58 + remarks.length * 37 + 16 : 0;
+  const extras = [];
+  if (c.freightOn) extras.push(['Freight', '', t.freight]);
+  if (c.gstOn) extras.push(['GST @ ' + (clean(c.gstRate) || '0') + '%', 'on ₹ ' + money(t.taxable), t.gst]);
+  const terms = wrap('This receipt form should be signed by the person having authority and returned to the bearer. ' +
+    'No complaints will be entertained if received later than 24 hours after delivery.', 640, 21);
+  const TITLE = 84, RECEIVE = 54, HEAD = 60, SUB = 66, EXTRA = 62, TOTAL = 84, FOOT = 180;
+  const chargesH = charges.length ? HEAD + charges.reduce((sum, e) => sum + e.h, 0) + TOTAL : 0;
+  canvas.width = W;
+  canvas.height = L * 2 + TITLE + partyH + metaH + RECEIVE + HEAD + rows.reduce((sum, r) => sum + r.h, 0) +
+    SUB + extras.length * EXTRA + TOTAL + chargesH + remarksH + FOOT;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+
+  let y = L;
+  const next = (h, width) => { y += h; rule(L, y, R, y, width); };
+  band(y, TITLE); text('DELIVERY CHALLAN', mid, y + TITLE / 2 + 2, 46, { bold: true, align: 'center' }); next(TITLE);
+
+  text('FROM :', L + PAD, y + 36, 22, { color: SOFT });
+  text('Vijay Laxmi Steel', L + PAD, y + 84, 38, { bold: true });
+  text('TO :', mid + PAD, y + 36, 22, { color: SOFT });
+  block(to, mid + PAD, y + 62, 31, 41, { bold: true });
+  rule(mid, y, mid, y + partyH); next(partyH);
+
+  metaValues.forEach(([label], i) => {
+    text(label, L + metaW * i + PAD, y + 34, 22, { color: SOFT });
+    block(metaLines[i], L + metaW * i + PAD, y + 54, 30, 38, { bold: true });
+  });
+  next(metaH);
+  text('PLEASE RECEIVE THE FOLLOWING GOODS IN GOOD ORDER & CONDITION.', mid, y + RECEIVE / 2 + 1, 22, { align: 'center' });
+  next(RECEIVE);
+
+  const tableTop = y;
+  band(y, HEAD);
+  text('Particulars', X[0] + PAD, y + HEAD / 2 + 1, 22, { bold: true });
+  ['Weight (kg)', 'Rate (₹/kg)', 'Amount (₹)'].forEach((label, i) =>
+    text(label, X[i + 2] - PAD, y + HEAD / 2 + 1, 22, { bold: true, align: 'right', max: X[i + 2] - X[i + 1] - PAD * 2 }));
+  next(HEAD);
+  const cell = (value, i, cy, bold) => text(value, X[i + 1] - PAD, cy, 29, { bold, align: 'right', max: X[i + 1] - X[i] - PAD * 2 });
+  rows.forEach(({ item, amount, name, notes, h }, i) => {
+    const cy = y + 18 + 19;
+    block(name, L + PAD, y + 18, 29, 38);
+    block(notes, L + PAD, y + 22 + name.length * 38, 23, 31, { color: SOFT });
+    if (item.weight.trim()) cell(kilos(number(item.weight)), 1, cy);
+    if (item.rate.trim()) cell(number(item.rate).toLocaleString('en-IN', { maximumFractionDigits: 4 }), 2, cy);
+    if (item.weight.trim() && item.rate.trim()) cell(money(amount), 3, cy);
+    next(h, i === rows.length - 1 ? 2 : 1);
+  });
+  text('Subtotal', L + PAD, y + SUB / 2 + 1, 29, { bold: true });
+  cell(kilos(t.weight) + ' kg', 1, y + SUB / 2 + 1, true);
+  cell('₹ ' + money(t.amount), 3, y + SUB / 2 + 1, true);
+  next(SUB);
+  X.slice(1, 4).forEach(x => rule(x, tableTop, x, y, 1));
+
+  extras.forEach(([label, basis, value]) => {
+    text(label, L + PAD, y + EXTRA / 2 + 1, 28);
+    const labelEnd = L + PAD + g.measureText(label).width;
+    if (basis) text(basis, labelEnd + 20, y + EXTRA / 2 + 2, 23, { color: SOFT });
+    text('+ ₹ ' + money(value), R - PAD, y + EXTRA / 2 + 1, 29, { align: 'right' });
+    next(EXTRA, 1);
+  });
+  const totalLine = (label, value, main) => {
+    if (main) band(y, TOTAL);
+    rule(L, y, R, y);
+    text(label, L + PAD, y + TOTAL / 2 + 1, main ? 38 : 32, { bold: true });
+    text('₹ ' + money(value), R - PAD, y + TOTAL / 2 + 1, main ? 40 : 33, { bold: true, align: 'right' });
+    next(TOTAL);
+  };
+  totalLine('Total', t.total, !charges.length);
+  if (charges.length) {
+    const top = y;
+    band(y, HEAD);
+    text('Additional particular', L + PAD, y + HEAD / 2 + 1, 22, { bold: true });
+    text('Amount (₹)', R - PAD, y + HEAD / 2 + 1, 22, { bold: true, align: 'right' });
+    next(HEAD);
+    charges.forEach(e => {
+      block(e.name, L + PAD, y + 14, 29, 38);
+      if (e.charge.trim()) cell(money(paise(number(e.charge))), 3, y + 14 + 19);
+      next(e.h, 1);
+    });
+    rule(X[3], top, X[3], y, 1);
+    totalLine('Grand Total', t.grand, true);
+  }
+  if (remarks.length) {
+    text('NOTES :', L + PAD, y + 34, 22, { color: SOFT });
+    block(remarks, L + PAD, y + 54, 27, 37);
+    next(remarksH);
+  }
+
+  block(terms, L + PAD, y + 20, 21, 30, { color: SOFT });
+  rule(850, y + 126, R - PAD, y + 126, 1);
+  text('Received by', (850 + R - PAD) / 2, y + 150, 24, { bold: true, color: RED, align: 'center' });
+  y += FOOT;
+  g.strokeStyle = LINE; g.lineWidth = 3; g.strokeRect(L, L, R - L, y - L);
+  return canvas;
+}
+
+async function shareImage() {
+  if (isBlank(current)) return say('Fill in the challan first.', true);
+  const wrong = document.querySelector('.sheet .invalid:not([hidden] *)');
+  if (wrong) { wrong.focus(); return say('Please correct the number marked in red.', true); }
+
+  const blob = await new Promise(done => drawImage(current).toBlob(done, 'image/png'));
+  if (!blob) return say('Could not make the image. Please try again.', true);
+  const name = ['Challan', current.challanNo, current.to.split('\n')[0]].join(' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) + '.png';
+  const file = new File([blob], name, { type: 'image/png' });
+  const phone = matchMedia('(pointer: coarse)').matches;   // finger, not mouse: phones and tablets
+  if (!phone && window.showSaveFilePicker) {
+    try {
+      const target = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'Image', accept: { 'image/png': ['.png'] } }] });
+      const out = await target.createWritable();
+      await out.write(blob);
+      await out.close();
+      return say('Image saved.');
+    } catch (error) { if (error.name === 'AbortError') return; }   // he pressed Cancel
+  }
+  if (phone && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (error) { if (error.name === 'AbortError') return; }   // he closed the share menu
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  say('The image was downloaded.');
+}
+
+/* ---------- buttons and fields ---------- */
+FIELDS.forEach(key => $(key).addEventListener('input', () => {
+  current[key] = $(key).value;
+  if (key === 'to' || key === 'remarks') grow($(key));
+  calculate(); save();
+}));
+CHECKS.forEach(key => $(key).addEventListener('change', () => {
+  current[key] = $(key).checked;
+  calculate(); save();
+  if (key === 'freightOn' && current.freightOn) $('freight').focus();
+}));
+$('add').onclick = () => {
+  current.items.push(blankItem());
+  drawItems(); save();
+  $('items').lastElementChild.querySelector('.name').focus();
+};
+$('addExtra').onclick = () => {
+  current.extras.push(blankExtra());
+  drawItems(); save();
+  $('extras').lastElementChild.querySelector('.name').focus();
+};
+$('new').onclick = () => {
+  if (!isBlank(current) && !confirm('Start a new challan? This one will be cleared.')) return;
+  open(blankChallan()); save();
+  $('to').focus();
+};
+$('share').onclick = shareImage;
+open(load());
+</script>
+</body>
+</html>
