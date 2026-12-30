@@ -23,7 +23,7 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 0; }
   .sharebar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 6px; align-items: center;
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--desk); border-top: 1px solid #b9c2cd; }
-  #share { width: min(420px, 100%); min-height: 54px; font-size: 20px; font-weight: bold; }
+  #saveImages { width: min(420px, 100%); min-height: 54px; font-size: 20px; font-weight: bold; }
   #status { font-size: 14px; color: var(--soft); text-align: center; }
   #status:empty { display: none; }
   #status.bad { color: var(--red); font-weight: bold; }
@@ -75,7 +75,7 @@
   .extra input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--ink); }
   .extra .field { display: flex; align-items: center; gap: 6px; }
   .extra .field input { width: 110px; }
-  #gstRate { width: 70px; }
+  .extra .field .percent { width: 62px; }
   .extra .value, .total .value { margin-left: auto; white-space: nowrap; }
   .basis { font-size: 14px; color: var(--soft); }
   .total { background: var(--band); font-size: 22px; font-weight: bold; border-bottom: 2px solid var(--line); }
@@ -150,11 +150,23 @@
     <span class="field" id="loadingField">₹ <input type="text" class="num" id="loading" inputmode="decimal" aria-label="Loading Kanta amount in rupees" autocomplete="off"></span>
     <span class="value num" id="loadingValue"></span>
   </div>
-  <div class="extra" id="gstRow">
-    <label><input type="checkbox" id="gstOn"><span>Add GST</span></label>
-    <span class="field" id="gstField"><input type="text" class="num" id="gstRate" inputmode="decimal" aria-label="GST percent" autocomplete="off"> %</span>
-    <span class="basis" id="gstBasis"></span>
-    <span class="value num" id="gstValue"></span>
+  <div class="extra">
+    <label><input type="checkbox" id="cgstOn"><span>Add CGST</span></label>
+    <span class="field" id="cgstField"><input type="text" class="num percent" id="cgstRate" inputmode="decimal" aria-label="CGST percent" autocomplete="off"> %</span>
+    <span class="basis" id="cgstBasis"></span>
+    <span class="value num" id="cgstValue"></span>
+  </div>
+  <div class="extra">
+    <label><input type="checkbox" id="sgstOn"><span>Add SGST</span></label>
+    <span class="field" id="sgstField"><input type="text" class="num percent" id="sgstRate" inputmode="decimal" aria-label="SGST percent" autocomplete="off"> %</span>
+    <span class="basis" id="sgstBasis"></span>
+    <span class="value num" id="sgstValue"></span>
+  </div>
+  <div class="extra">
+    <label><input type="checkbox" id="igstOn"><span>Add IGST</span></label>
+    <span class="field" id="igstField"><input type="text" class="num percent" id="igstRate" inputmode="decimal" aria-label="IGST percent" autocomplete="off"> %</span>
+    <span class="basis" id="igstBasis"></span>
+    <span class="value num" id="igstValue"></span>
   </div>
   <div class="total" id="totalRow"><span>Total</span><span class="value num" id="total"></span></div>
 
@@ -175,7 +187,7 @@
 </main>
 <div class="sharebar">
   <span id="status" role="status"></span>
-  <button class="main" id="share">Share image</button>
+  <button class="main" id="saveImages">Save image</button>
 </div>
 
 <template id="row">
@@ -208,11 +220,12 @@
 <script src="vendor/qrcode-generator-1.4.4.js"></script>
 <script src="vendor/jsqr-1.4.0.js"></script>
 <script>
-const DEFAULT_GST = '18';
+const TAXES = ['cgst', 'sgst', 'igst'];
+const DEFAULT_RATE = '9';                       // percent, for each of the three
 const STORE = 'vls-current-challan';
 const $ = id => document.getElementById(id);
-const FIELDS = ['to', 'vehicleNo', 'challanNo', 'date', 'freight', 'loading', 'gstRate', 'remarks'];
-const CHECKS = ['freightOn', 'loadingOn', 'gstOn'];
+const FIELDS = ['to', 'vehicleNo', 'challanNo', 'date', 'freight', 'loading', 'cgstRate', 'sgstRate', 'igstRate', 'remarks'];
+const CHECKS = ['freightOn', 'loadingOn', 'cgstOn', 'sgstOn', 'igstOn'];
 let current;
 
 /* ---------- numbers: money is added up in whole paise ---------- */
@@ -231,7 +244,8 @@ function blankChallan() {
   const d = new Date();
   const today = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   return { to: '', vehicleNo: '', challanNo: '', date: today, items: [blankItem()], freightOn: false, freight: '', loadingOn: false, loading: '',
-           gstOn: false, gstRate: DEFAULT_GST, extras: [], remarks: '' };
+           cgstOn: false, cgstRate: DEFAULT_RATE, sgstOn: false, sgstRate: DEFAULT_RATE,
+           igstOn: false, igstRate: DEFAULT_RATE, extras: [], remarks: '' };
 }
 const filled = row => Object.values(row).some(value => value.trim());
 const isBlank = c => !c.to && !c.vehicleNo && !c.challanNo && !c.remarks && !c.items.some(filled) && !c.extras.some(filled);
@@ -243,10 +257,20 @@ function say(text, bad = false) {
 
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(current)); say(''); }
-  catch { say('This phone or browser is not keeping a copy. Share the image before closing.', true); }
+  catch { say('This phone or browser is not keeping a copy. Save the image before closing.', true); }
+}
+// Challans made before CGST and SGST were separate had one GST rate: half of it goes to each.
+function splitGst(c, rate) {
+  c.cgstOn = c.sgstOn = true;
+  c.cgstRate = c.sgstRate = String(number(rate) / 2);
 }
 function load() {
-  try { return { ...blankChallan(), ...JSON.parse(localStorage.getItem(STORE)) }; } catch { return blankChallan(); }
+  try {
+    const { gstOn, gstRate, ...saved } = JSON.parse(localStorage.getItem(STORE)) || {};
+    const c = { ...blankChallan(), ...saved };
+    if (gstOn) splitGst(c, gstRate);
+    return c;
+  } catch { return blankChallan(); }
 }
 
 /* ---------- drawing ---------- */
@@ -285,19 +309,20 @@ function totals(c) {
   const rows = c.items.map(i => paise(number(i.weight) * number(i.rate)));
   const weight = c.items.reduce((sum, i) => sum + number(i.weight), 0);
   const amount = rows.reduce((sum, p) => sum + p, 0);
-  // Freight and loading charged by the seller are part of the value GST is worked out on.
   const freight = c.freightOn ? paise(number(c.freight)) : 0;
   const loading = c.loadingOn ? paise(number(c.loading)) : 0;
   const taxable = amount + freight + loading;
-  const gst = c.gstOn ? Math.round(Number((taxable * number(c.gstRate) / 100).toFixed(4))) : 0;
-  const total = taxable + gst;
-  // Additional particulars come after GST, so no GST is charged on them.
+  // Each tax is worked out on subtotal + freight + loading, never on another tax.
+  const tax = {};
+  for (const k of TAXES) tax[k] = c[k + 'On'] ? Math.round(Number((taxable * number(c[k + 'Rate']) / 100).toFixed(4))) : 0;
+  const total = taxable + tax.cgst + tax.sgst + tax.igst;
+  // Additional particulars come after the taxes, so no tax is charged on them.
   const grand = total + c.extras.reduce((sum, e) => sum + paise(number(e.charge)), 0);
-  return { rows, weight, amount, freight, loading, taxable, gst, total, grand };
+  return { rows, weight, amount, freight, loading, taxable, tax, total, grand };
 }
 
 function calculate() {
-  const { rows, weight, amount, freight, loading, taxable, gst, total, grand } = totals(current);
+  const { rows, weight, amount, freight, loading, taxable, tax, total, grand } = totals(current);
   [...$('items').children].forEach((row, i) => {
     const item = current.items[i];
     row.querySelector('output').textContent = money(rows[i]);
@@ -310,9 +335,11 @@ function calculate() {
   $('freightValue').textContent = '+ ₹ ' + money(freight);
   $('loadingField').hidden = $('loadingValue').hidden = !current.loadingOn;
   $('loadingValue').textContent = '+ ₹ ' + money(loading);
-  $('gstField').hidden = $('gstBasis').hidden = $('gstValue').hidden = !current.gstOn;
-  $('gstBasis').textContent = 'on ₹ ' + money(taxable);
-  $('gstValue').textContent = '+ ₹ ' + money(gst);
+  for (const k of TAXES) {
+    $(k + 'Field').hidden = $(k + 'Basis').hidden = $(k + 'Value').hidden = !current[k + 'On'];
+    $(k + 'Basis').textContent = 'on ₹ ' + money(taxable);
+    $(k + 'Value').textContent = '+ ₹ ' + money(tax[k]);
+  }
   $('total').textContent = '₹ ' + money(total);
   const hasExtras = current.extras.length > 0;
   $('extraHead').hidden = $('grandRow').hidden = !hasExtras;
@@ -320,7 +347,7 @@ function calculate() {
   $('grand').textContent = '₹ ' + money(grand);
   [...$('extras').children].forEach((row, i) =>
     row.querySelector('.charge').classList.toggle('invalid', !valid(current.extras[i].charge)));
-  for (const key of ['freight', 'loading', 'gstRate']) $(key).classList.toggle('invalid', !valid(current[key]));
+  for (const key of ['freight', 'loading', ...TAXES.map(k => k + 'Rate')]) $(key).classList.toggle('invalid', !valid(current[key]));
 }
 
 function open(challan) {
@@ -400,7 +427,8 @@ function drawImage(c, qr) {
   const extras = [];
   if (c.freightOn) extras.push(['Freight', '', t.freight]);
   if (c.loadingOn) extras.push(['Loading Kanta', '', t.loading]);
-  if (c.gstOn) extras.push(['GST @ ' + (clean(c.gstRate) || '0') + '%', 'on ₹ ' + money(t.taxable), t.gst]);
+  for (const k of TAXES) if (c[k + 'On'])
+    extras.push([k.toUpperCase() + ' @ ' + (clean(c[k + 'Rate']) || '0') + '%', 'on ₹ ' + money(t.taxable), t.tax[k]]);
   const terms = wrap('This receipt form should be signed by the person having authority and returned to the bearer. ' +
     'No complaints will be entertained if received later than 24 hours after delivery.', 640, 21);
   const TITLE = 84, RECEIVE = 54, HEAD = 60, SUB = 66, EXTRA = 62, TOTAL = 84;
@@ -524,9 +552,9 @@ async function squeeze(bytes, Stream) {
 async function makeQr(c) {
   const list = [c.to, c.vehicleNo, c.challanNo, c.date,
     c.items.filter(filled).map(i => [i.name, i.notes, i.weight, i.rate]),
-    c.freightOn ? c.freight : null, c.gstOn ? c.gstRate : null,
+    c.freightOn ? c.freight : null, null,       // null: where older images kept a single GST rate
     c.extras.filter(filled).map(e => [e.name, e.charge]), c.remarks,
-    c.loadingOn ? c.loading : null];              // new entries go at the end, so older images still open
+    c.loadingOn ? c.loading : null, TAXES.map(k => c[k + 'On'] ? c[k + 'Rate'] : null)];              // new entries go at the end, so older images still open
   let bytes = new TextEncoder().encode(JSON.stringify(list)), kind = '0';
   if (window.CompressionStream) {
     try { bytes = await squeeze(bytes, CompressionStream); kind = '1'; } catch {}   // older phones: left unsqueezed
@@ -548,13 +576,15 @@ async function readCode(data) {
   if (!head.startsWith(MARK)) return null;
   let bytes = new Uint8Array(data.slice(5));
   if (head[4] === '1') bytes = await squeeze(bytes, DecompressionStream);
-  const [to, vehicleNo, challanNo, date, items, freight, gstRate, extras, remarks, loading = null] = JSON.parse(new TextDecoder().decode(bytes));
+  const [to, vehicleNo, challanNo, date, items, freight, gstRate, extras, remarks, loading = null, taxes = []] = JSON.parse(new TextDecoder().decode(bytes));
   const str = value => String(value ?? '').slice(0, MAX_TEXT);
   const c = { ...blankChallan(), to: str(to), vehicleNo: str(vehicleNo), challanNo: str(challanNo), date: str(date),
     items: items.map(([name, notes, weight, rate]) => ({ name: str(name), notes: str(notes), weight: str(weight), rate: str(rate) })),
-    freightOn: freight !== null, freight: str(freight), loadingOn: loading !== null, loading: str(loading), gstOn: gstRate !== null, gstRate: gstRate === null ? DEFAULT_GST : str(gstRate),
+    freightOn: freight !== null, freight: str(freight), loadingOn: loading !== null, loading: str(loading),
     extras: extras.map(([name, charge]) => ({ name: str(name), charge: str(charge) })), remarks: str(remarks) };
   if (!c.items.length) c.items.push(blankItem());
+  TAXES.forEach((k, i) => { if ((taxes[i] ?? null) !== null) { c[k + 'On'] = true; c[k + 'Rate'] = str(taxes[i]); } });
+  if (gstRate !== null) splitGst(c, str(gstRate));
   return c;
 }
 
@@ -589,56 +619,86 @@ async function uploadImage(file) {
   await new Promise(done => setTimeout(done, 30));   // lets the message appear first
   let challan = null;
   try { challan = await readImage(file); } catch {}
-  if (!challan) return say('Could not read a challan from this image. Use the full, uncropped image made by this app.', true);
+  if (!challan) return say('Could not read a challan from this image. Use the copy with the QR code, not cropped.', true);
   if (!isBlank(current) && !confirm('Open the uploaded challan? The one on screen will be cleared.')) return say('');
   open(challan); save();
   scrollTo(0, 0);
-  say('Challan opened. Make your changes and share it again.');
+  say('Challan opened. Make your changes and save it again.');
 }
 
-async function shareImage() {
-  if (isBlank(current)) return say('Fill in the challan first.', true);
-  const wrong = document.querySelector('.sheet .invalid:not([hidden] *)');
-  if (wrong) { wrong.focus(); return say('Please correct the number marked in red.', true); }
+const wait = ms => new Promise(done => setTimeout(done, ms));
 
-  const qr = await makeQr(current);
-  const blob = await new Promise(done => drawImage(current, qr).toBlob(done, 'image/png'));
-  if (!blob) return say('Could not make the image. Please try again.', true);
-  const name = ['Challan', current.challanNo, current.to.split('\n')[0]].join(' ')
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) + '.png';
-  const file = new File([blob], name, { type: 'image/png' });
-  const phone = matchMedia('(pointer: coarse)').matches;   // finger, not mouse: phones and tablets
-  if (!phone && window.showSaveFilePicker) {
-    try {
-      const target = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'Image', accept: { 'image/png': ['.png'] } }] });
-      const out = await target.createWritable();
-      await out.write(blob);
-      await out.close();
-      return say('Image saved.');
-    } catch (error) { if (error.name === 'AbortError') return; }   // he pressed Cancel
-  }
-  if (phone && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; }
-    catch (error) { if (error.name === 'AbortError') return; }   // he closed the share menu
-  }
+function download(file) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-  say('The image was downloaded.');
+}
+
+function ready() {
+  if (isBlank(current)) { say('Fill in the challan first.', true); return false; }
+  const wrong = document.querySelector('.sheet .invalid:not([hidden] *)');
+  if (wrong) { wrong.focus(); say('Please correct the number marked in red.', true); return false; }
+  return true;
+}
+async function picture(qr) {
+  const name = ['Challan', current.challanNo, current.to.split('\n')[0]].join(' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60);
+  const blob = await new Promise(done => drawImage(current, qr).toBlob(done, 'image/png'));
+  return blob && new File([blob], name + (qr ? '-QR-copy' : '') + '.png', { type: 'image/png' });
+}
+
+// Saves two pictures: the plain challan to send, and a copy with the QR code to keep for editing.
+async function saveImages() {
+  if (!ready()) return;
+  const qr = await makeQr(current);
+  const files = [await picture(null)];
+  if (qr) files.push(await picture(qr));
+  if (files.includes(null)) return say('Could not make the images. Please try again.', true);
+  const done = text => qr ? say(text) : say('Only the plain image was saved. This challan is too long for a QR code.', true);
+
+  // iPhone and iPad: only the share menu can put pictures in Photos ("Save 2 Images").
+  const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (apple && navigator.canShare?.({ files })) {
+    try { await navigator.share({ files }); return done(''); }
+    catch (error) { if (error.name === 'AbortError') return; }   // he closed the menu
+  }
+
+  // Laptop: ask where to save each picture, in browsers that allow it.
+  let left = files;
+  if (!matchMedia('(pointer: coarse)').matches && window.showSaveFilePicker) {
+    try {
+      while (left.length) {
+        const target = await showSaveFilePicker({ suggestedName: left[0].name, types: [{ description: 'Image', accept: { 'image/png': ['.png'] } }] });
+        const out = await target.createWritable();
+        await out.write(left[0]);
+        await out.close();
+        left = left.slice(1);
+      }
+      return done('Both images saved.');
+    } catch (error) {
+      if (error.name === 'AbortError') return say(left.length === files.length ? '' : 'Only the plain challan was saved, not the QR copy.');
+    }                                            // the browser refused a second window: download what is left
+  }
+
+  // Android, and everything else: straight to Downloads.
+  for (const file of left) { download(file); await wait(600); }   // a pause, or the second one can be dropped
+  done(left.length === files.length ? 'Both images saved in Downloads.' : 'The QR copy was saved in Downloads.');
 }
 
 /* ---------- buttons and fields ---------- */
 FIELDS.forEach(key => $(key).addEventListener('input', () => {
   current[key] = $(key).value;
+  const twin = { cgstRate: 'sgstRate', sgstRate: 'cgstRate' }[key];   // CGST and SGST are always the same rate
+  if (twin) current[twin] = $(twin).value = $(key).value;
   if (key === 'to' || key === 'remarks') grow($(key));
   calculate(); save();
 }));
 CHECKS.forEach(key => $(key).addEventListener('change', () => {
   current[key] = $(key).checked;
   calculate(); save();
-  if (key !== 'gstOn' && current[key]) $(key.replace('On', '')).focus();
+  if ((key === 'freightOn' || key === 'loadingOn') && current[key]) $(key.replace('On', '')).focus();
 }));
 $('add').onclick = () => {
   current.items.push(blankItem());
@@ -655,7 +715,7 @@ $('new').onclick = () => {
   open(blankChallan()); save();
   $('to').focus();
 };
-$('share').onclick = shareImage;
+$('saveImages').onclick = saveImages;
 $('upload').onclick = () => $('file').click();
 $('file').onchange = () => {
   const file = $('file').files[0];
