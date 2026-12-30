@@ -116,6 +116,8 @@
 <body>
 <nav class="bar">
   <button class="main" id="new">New challan</button>
+  <button id="upload">Upload challan image</button>
+  <input type="file" id="file" accept="image/*" hidden>
 </nav>
 <main class="sheet">
   <h1>DELIVERY CHALLAN</h1>
@@ -142,6 +144,11 @@
     <label><input type="checkbox" id="freightOn"><span>Add freight</span></label>
     <span class="field" id="freightField">₹ <input type="text" class="num" id="freight" inputmode="decimal" aria-label="Freight amount in rupees" autocomplete="off"></span>
     <span class="value num" id="freightValue"></span>
+  </div>
+  <div class="extra" id="loadingRow">
+    <label><input type="checkbox" id="loadingOn"><span>Add Loading Kanta</span></label>
+    <span class="field" id="loadingField">₹ <input type="text" class="num" id="loading" inputmode="decimal" aria-label="Loading Kanta amount in rupees" autocomplete="off"></span>
+    <span class="value num" id="loadingValue"></span>
   </div>
   <div class="extra" id="gstRow">
     <label><input type="checkbox" id="gstOn"><span>Add GST</span></label>
@@ -198,12 +205,14 @@
   </div>
 </template>
 
+<script src="vendor/qrcode-generator-1.4.4.js"></script>
+<script src="vendor/jsqr-1.4.0.js"></script>
 <script>
 const DEFAULT_GST = '18';
 const STORE = 'vls-current-challan';
 const $ = id => document.getElementById(id);
-const FIELDS = ['to', 'vehicleNo', 'challanNo', 'date', 'freight', 'gstRate', 'remarks'];
-const CHECKS = ['freightOn', 'gstOn'];
+const FIELDS = ['to', 'vehicleNo', 'challanNo', 'date', 'freight', 'loading', 'gstRate', 'remarks'];
+const CHECKS = ['freightOn', 'loadingOn', 'gstOn'];
 let current;
 
 /* ---------- numbers: money is added up in whole paise ---------- */
@@ -221,7 +230,7 @@ const blankExtra = () => ({ name: '', charge: '' });
 function blankChallan() {
   const d = new Date();
   const today = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
-  return { to: '', vehicleNo: '', challanNo: '', date: today, items: [blankItem()], freightOn: false, freight: '',
+  return { to: '', vehicleNo: '', challanNo: '', date: today, items: [blankItem()], freightOn: false, freight: '', loadingOn: false, loading: '',
            gstOn: false, gstRate: DEFAULT_GST, extras: [], remarks: '' };
 }
 const filled = row => Object.values(row).some(value => value.trim());
@@ -276,18 +285,19 @@ function totals(c) {
   const rows = c.items.map(i => paise(number(i.weight) * number(i.rate)));
   const weight = c.items.reduce((sum, i) => sum + number(i.weight), 0);
   const amount = rows.reduce((sum, p) => sum + p, 0);
-  // Freight charged by the seller is part of the value GST is worked out on.
+  // Freight and loading charged by the seller are part of the value GST is worked out on.
   const freight = c.freightOn ? paise(number(c.freight)) : 0;
-  const taxable = amount + freight;
+  const loading = c.loadingOn ? paise(number(c.loading)) : 0;
+  const taxable = amount + freight + loading;
   const gst = c.gstOn ? Math.round(Number((taxable * number(c.gstRate) / 100).toFixed(4))) : 0;
   const total = taxable + gst;
   // Additional particulars come after GST, so no GST is charged on them.
   const grand = total + c.extras.reduce((sum, e) => sum + paise(number(e.charge)), 0);
-  return { rows, weight, amount, freight, taxable, gst, total, grand };
+  return { rows, weight, amount, freight, loading, taxable, gst, total, grand };
 }
 
 function calculate() {
-  const { rows, weight, amount, freight, taxable, gst, total, grand } = totals(current);
+  const { rows, weight, amount, freight, loading, taxable, gst, total, grand } = totals(current);
   [...$('items').children].forEach((row, i) => {
     const item = current.items[i];
     row.querySelector('output').textContent = money(rows[i]);
@@ -298,6 +308,8 @@ function calculate() {
   $('subAmount').textContent = '₹ ' + money(amount);
   $('freightField').hidden = $('freightValue').hidden = !current.freightOn;
   $('freightValue').textContent = '+ ₹ ' + money(freight);
+  $('loadingField').hidden = $('loadingValue').hidden = !current.loadingOn;
+  $('loadingValue').textContent = '+ ₹ ' + money(loading);
   $('gstField').hidden = $('gstBasis').hidden = $('gstValue').hidden = !current.gstOn;
   $('gstBasis').textContent = 'on ₹ ' + money(taxable);
   $('gstValue').textContent = '+ ₹ ' + money(gst);
@@ -308,7 +320,7 @@ function calculate() {
   $('grand').textContent = '₹ ' + money(grand);
   [...$('extras').children].forEach((row, i) =>
     row.querySelector('.charge').classList.toggle('invalid', !valid(current.extras[i].charge)));
-  for (const key of ['freight', 'gstRate']) $(key).classList.toggle('invalid', !valid(current[key]));
+  for (const key of ['freight', 'loading', 'gstRate']) $(key).classList.toggle('invalid', !valid(current[key]));
 }
 
 function open(challan) {
@@ -321,7 +333,7 @@ function open(challan) {
 }
 
 /* ---------- the shared picture: drawn afresh, so no buttons or boxes appear in it ---------- */
-function drawImage(c) {
+function drawImage(c, qr) {
   const W = 1240, L = 40, R = W - L, PAD = 22;
   const X = [L, 610, 800, 960, R];               // column edges
   const INK = '#26354a', LINE = '#60728a', BAND = '#f3c3ca', SOFT = '#5b687a', RED = '#ab2944';
@@ -387,14 +399,26 @@ function drawImage(c) {
   const remarksH = remarks.length ? 58 + remarks.length * 37 + 16 : 0;
   const extras = [];
   if (c.freightOn) extras.push(['Freight', '', t.freight]);
+  if (c.loadingOn) extras.push(['Loading Kanta', '', t.loading]);
   if (c.gstOn) extras.push(['GST @ ' + (clean(c.gstRate) || '0') + '%', 'on ₹ ' + money(t.taxable), t.gst]);
   const terms = wrap('This receipt form should be signed by the person having authority and returned to the bearer. ' +
     'No complaints will be entertained if received later than 24 hours after delivery.', 640, 21);
-  const TITLE = 84, RECEIVE = 54, HEAD = 60, SUB = 66, EXTRA = 62, TOTAL = 84, FOOT = 180;
+  const TITLE = 84, RECEIVE = 54, HEAD = 60, SUB = 66, EXTRA = 62, TOTAL = 84;
   const chargesH = charges.length ? HEAD + charges.reduce((sum, e) => sum + e.h, 0) + TOTAL : 0;
+  const above = L * 2 + TITLE + partyH + metaH + RECEIVE + HEAD + rows.reduce((sum, r) => sum + r.h, 0) +
+    SUB + extras.length * EXTRA + TOTAL + chargesH + remarksH;
+
+  // WhatsApp shrinks photos to about 1600 px on the longest side. The QR squares are sized so that each
+  // one is still about 4 px wide after that, which is what makes the code readable from a WhatsApp copy.
+  let FOOT = 180, square = 0;
+  const across = qr ? qr.getModuleCount() : 0, QR_TOP = 142;
+  for (let i = 0; qr && i < 4; i++) {
+    const shrink = Math.min(1, 1600 / Math.max(W, above + FOOT));
+    square = Math.max(5, Math.min(Math.ceil(4 / shrink), Math.floor(740 / across)));
+    FOOT = QR_TOP + across * square + 66;
+  }
   canvas.width = W;
-  canvas.height = L * 2 + TITLE + partyH + metaH + RECEIVE + HEAD + rows.reduce((sum, r) => sum + r.h, 0) +
-    SUB + extras.length * EXTRA + TOTAL + chargesH + remarksH + FOOT;
+  canvas.height = above + FOOT;
   g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
 
   let y = L;
@@ -473,11 +497,103 @@ function drawImage(c) {
   }
 
   block(terms, L + PAD, y + 20, 21, 30, { color: SOFT });
-  rule(850, y + 126, R - PAD, y + 126, 1);
-  text('Received by', (850 + R - PAD) / 2, y + 150, 24, { bold: true, color: RED, align: 'center' });
+  if (qr) {
+    const left = L + PAD + 16, top = y + QR_TOP;
+    g.fillStyle = '#000';
+    for (let row = 0; row < across; row++)
+      for (let col = 0; col < across; col++)
+        if (qr.isDark(row, col)) g.fillRect(left + col * square, top + row * square, square, square);
+    text('For editing in the app. Not for payment.', left, top + across * square + 42, 19, { color: SOFT });
+  }
+  rule(850, y + FOOT - 54, R - PAD, y + FOOT - 54, 1);
+  text('Received by', (850 + R - PAD) / 2, y + FOOT - 30, 24, { bold: true, color: RED, align: 'center' });
   y += FOOT;
   g.strokeStyle = LINE; g.lineWidth = 3; g.strokeRect(L, L, R - L, y - L);
   return canvas;
+}
+
+/* ---------- the QR code: carries every entry, so an image can be opened again for editing ---------- */
+const MARK = 'VLS1';                             // first bytes of our codes, to tell them from any other QR
+const MAX_TEXT = 5000;
+
+async function squeeze(bytes, Stream) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new Stream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function makeQr(c) {
+  const list = [c.to, c.vehicleNo, c.challanNo, c.date,
+    c.items.filter(filled).map(i => [i.name, i.notes, i.weight, i.rate]),
+    c.freightOn ? c.freight : null, c.gstOn ? c.gstRate : null,
+    c.extras.filter(filled).map(e => [e.name, e.charge]), c.remarks,
+    c.loadingOn ? c.loading : null];              // new entries go at the end, so older images still open
+  let bytes = new TextEncoder().encode(JSON.stringify(list)), kind = '0';
+  if (window.CompressionStream) {
+    try { bytes = await squeeze(bytes, CompressionStream); kind = '1'; } catch {}   // older phones: left unsqueezed
+  }
+  try {
+    const build = size => {                      // size 0 = smallest that fits
+      const qr = qrcode(size, 'L');
+      qr.addData(MARK + kind + Array.from(bytes, b => String.fromCharCode(b)).join(''), 'Byte');
+      qr.make();
+      return qr;
+    };
+    const qr = build(0);
+    return qr.getModuleCount() === 109 ? build(24) : qr;   // jsQR 1.4.0 cannot read size 23 (109 squares)
+  } catch { return null; }                       // more than a QR code can hold
+}
+
+async function readCode(data) {
+  const head = String.fromCharCode(...data.slice(0, 5));
+  if (!head.startsWith(MARK)) return null;
+  let bytes = new Uint8Array(data.slice(5));
+  if (head[4] === '1') bytes = await squeeze(bytes, DecompressionStream);
+  const [to, vehicleNo, challanNo, date, items, freight, gstRate, extras, remarks, loading = null] = JSON.parse(new TextDecoder().decode(bytes));
+  const str = value => String(value ?? '').slice(0, MAX_TEXT);
+  const c = { ...blankChallan(), to: str(to), vehicleNo: str(vehicleNo), challanNo: str(challanNo), date: str(date),
+    items: items.map(([name, notes, weight, rate]) => ({ name: str(name), notes: str(notes), weight: str(weight), rate: str(rate) })),
+    freightOn: freight !== null, freight: str(freight), loadingOn: loading !== null, loading: str(loading), gstOn: gstRate !== null, gstRate: gstRate === null ? DEFAULT_GST : str(gstRate),
+    extras: extras.map(([name, charge]) => ({ name: str(name), charge: str(charge) })), remarks: str(remarks) };
+  if (!c.items.length) c.items.push(blankItem());
+  return c;
+}
+
+async function readImage(file) {
+  const img = new Image(), url = URL.createObjectURL(file);
+  try { img.src = url; await img.decode(); } finally { URL.revokeObjectURL(url); }
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const canvas = document.createElement('canvas'), g = canvas.getContext('2d', { willReadFrequently: true });
+  // The code is at the bottom left, so look there first, enlarged; then try the whole picture.
+  const corner = Math.min(h, Math.round(w * .85));
+  // Several sizes are tried because a compressed code can fail at one size and read fine at another.
+  for (const [x, y, cw, ch, width] of [
+    ...[1400, 900, 2000, 1200, 1700, 1050].map(size => [0, h - corner, w * .7, corner, size]),
+    [0, 0, w, h, Math.min(w, 1240)], [0, 0, w, h, Math.min(w * 2, 2000)]]) {
+    const scale = Math.min(width / cw, 4000 / ch);
+    canvas.width = Math.round(cw * scale); canvas.height = Math.round(ch * scale);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, x, y, cw, ch, 0, 0, canvas.width, canvas.height);
+    const pixels = g.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' });
+    if (code) {
+      const challan = await readCode(code.binaryData);
+      if (challan) return challan;
+    }
+  }
+  return null;
+}
+
+async function uploadImage(file) {
+  say('Reading the image...');
+  await new Promise(done => setTimeout(done, 30));   // lets the message appear first
+  let challan = null;
+  try { challan = await readImage(file); } catch {}
+  if (!challan) return say('Could not read a challan from this image. Use the full, uncropped image made by this app.', true);
+  if (!isBlank(current) && !confirm('Open the uploaded challan? The one on screen will be cleared.')) return say('');
+  open(challan); save();
+  scrollTo(0, 0);
+  say('Challan opened. Make your changes and share it again.');
 }
 
 async function shareImage() {
@@ -485,7 +601,8 @@ async function shareImage() {
   const wrong = document.querySelector('.sheet .invalid:not([hidden] *)');
   if (wrong) { wrong.focus(); return say('Please correct the number marked in red.', true); }
 
-  const blob = await new Promise(done => drawImage(current).toBlob(done, 'image/png'));
+  const qr = await makeQr(current);
+  const blob = await new Promise(done => drawImage(current, qr).toBlob(done, 'image/png'));
   if (!blob) return say('Could not make the image. Please try again.', true);
   const name = ['Challan', current.challanNo, current.to.split('\n')[0]].join(' ')
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) + '.png';
@@ -521,7 +638,7 @@ FIELDS.forEach(key => $(key).addEventListener('input', () => {
 CHECKS.forEach(key => $(key).addEventListener('change', () => {
   current[key] = $(key).checked;
   calculate(); save();
-  if (key === 'freightOn' && current.freightOn) $('freight').focus();
+  if (key !== 'gstOn' && current[key]) $(key.replace('On', '')).focus();
 }));
 $('add').onclick = () => {
   current.items.push(blankItem());
@@ -539,6 +656,12 @@ $('new').onclick = () => {
   $('to').focus();
 };
 $('share').onclick = shareImage;
+$('upload').onclick = () => $('file').click();
+$('file').onchange = () => {
+  const file = $('file').files[0];
+  $('file').value = '';                          // so the same image can be picked again
+  if (file) uploadImage(file);
+};
 open(load());
 </script>
 </body>
